@@ -1,0 +1,95 @@
+/* NEXUS Public Analysis Platform — Research UI Stylesheet */
+
+:root {
+  --nexus-navy: #0f2942;
+  --nexus-teal: #0d7377;
+  --nexus-bg: #f8fafc;
+  --nexus-card: #ffffff;
+  --nexus-border: #e2e8f0;
+  --nexus-neutral: #15803d;
+  --nexus-neutral-bg: #f0fdf4;
+  --nexus-manip: #c2410c;
+  --nexus-manip-bg: #fff7ed;
+}
+
+.stApp {
+  background-color: var(--nexus-bg);
+}
+
+.nexus-hero {
+  background: linear-gradient(135deg, #0f2942 0%, #134e6f 65%, #0d7377 100%);
+  color: #ffffff;
+  padding: 2.2rem 2.4rem;
+  border-radius: 14px;
+  margin-bottom: 1.5rem;
+  box-shadow: 0 8px 24px rgba(15, 41, 66, 0.14);
+}
+
+.nexus-hero h1 {
+  color: #ffffff !important;
+  margin: 0 0 0.5rem 0;
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.nexus-hero p {
+  color: #e2e8f0;
+  font-size: 1.03rem;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.nexus-card {
+  background: var(--nexus-card);
+  border: 1px solid var(--nexus-border);
+  border-radius: 12px;
+  padding: 1.25rem 1.4rem;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  margin-bottom: 1rem;
+}
+
+.nexus-verdict-neutral {
+  background: var(--nexus-neutral-bg);
+  border: 1.5px solid #86efac;
+  border-left: 6px solid var(--nexus-neutral);
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+}
+
+.nexus-verdict-manip {
+  background: var(--nexus-manip-bg);
+  border: 1.5px solid #fdba74;
+  border-left: 6px solid var(--nexus-manip);
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+}
+
+.urdu-rtl-box {
+  direction: rtl;
+  text-align: right;
+  font-family: "Jameel Noori Nastaleeq", "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Tahoma", "Arial", sans-serif;
+  font-size: 1.15rem;
+  line-height: 2.05;
+  background: #ffffff;
+  border: 1px solid var(--nexus-border);
+  border-radius: 10px;
+  padding: 1.1rem 1.3rem;
+}
+
+/* Support RTL inside Streamlit text_area when Urdu text is entered */
+textarea[aria-label*="Article Text"],
+textarea[aria-label*="Urdu"] {
+  direction: auto;
+  unicode-bidi: plaintext;
+  font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Tahoma", "Segoe UI", sans-serif;
+  line-height: 1.8;
+}
+
+.nexus-badge {
+  display: inline-block;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}

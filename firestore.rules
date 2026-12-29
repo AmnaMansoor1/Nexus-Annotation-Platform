@@ -1,7 +1,66 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Models — Platform 2 (NEXUS Public Analysis Platform)
+// ===============================================================
+//
+// NOTE: Platform 1 collections (/articles, /annotators, /annotations,
+// /{path=**}/responses, /admin_config, /stats) and their helpers are
+// preserved verbatim below.
+//
+// Collection: pa_users
+// Document ID: {uid} (must match request.auth.uid)
+// Fields:
+//   - uid: string (required, immutable, == uid)
+//   - full_name: string (required, 1..120 chars)
+//   - email: string (required, valid email <= 254 chars, matches auth token email, immutable lowercase)
+//   - user_type: string (required, in ['Student', 'Researcher', 'Journalist', 'General Public', 'Other'])
+//   - institution: string (optional, 0..200 chars)
+//   - purpose: string (required, 1..1000 chars)
+//   - created_at: timestamp | ISO-8601 string (required, immutable)
+//   - password: FORBIDDEN
+//
+// Collection: pa_analyses
+// Document ID: {analysisId}
+// Fields:
+//   - analysis_id: string (required, == analysisId, 1..128 chars)
+//   - user_id: string (required, == request.auth.uid, 1..128 chars)
+//   - article_title: string (required, 0..500 chars)
+//   - article_text: string (required, 1..50000 chars)
+//   - predicted_class: int (required, in [0, 1])
+//   - predicted_label: string (required, in ['Neutral', 'Manipulative'], consistent with predicted_class)
+//   - neutral_probability: number (required, 0.0..1.0)
+//   - manipulative_probability: number (required, 0.0..1.0)
+//   - confidence: number (required, 0.0..1.0)
+//   - provisional_bias_score: number (required, 0.0..5.0)
+//   - dominant_category: string | null (optional, <= 100 chars)
+//   - analysis_date: timestamp | ISO-8601 string (required)
+//   - model_version: string (required, 1..120 chars)
+//   - word_count: int (optional, >= 0)
+//   - explanation: string (optional, <= 2000 chars)
+//   - top_tokens: list (optional, <= 50 items)
+//   - analysis_type: string (required, 1..64 chars)
+//
+// Collection: pa_shared_results
+// Document ID: {shareId}
+// Fields:
+//   - share_id: string (required, immutable, == shareId, 1..128 chars)
+//   - analysis_id: string (required, immutable, 1..128 chars)
+//   - public_result: map (required, immutable, 1..25 keys, no PII keys: email/user_id/uid/owner_uid/password/phone/token)
+//   - created_at: timestamp | ISO-8601 string (required, immutable)
+//   - is_active: bool (required)
+//   - owner_uid: string (optional, immutable, == request.auth.uid when provided)
+//   - password: FORBIDDEN
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Explicit default deny for any unspecified collection path
+    match /{document=**} {
+      allow read, write: if false;
+    }
 
     function isAuthenticated() {
       return request.auth != null;
@@ -92,6 +151,240 @@ service cloud.firestore {
     match /stats/{document=**} {
       allow read:  if isAuthenticated();
       allow write: if isAuthenticated();
+    }
+
+    // =========================================================================
+    // Platform 2: NEXUS Public Analysis Platform Helpers & Domain Validators
+    // =========================================================================
+
+    function isPaOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidPaEmail(email) {
+      return email is string
+          && email.size() >= 3
+          && email.size() <= 254
+          && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidPaDateTime(val) {
+      return (val is timestamp)
+          || (val is string
+              && val.size() >= 19
+              && val.size() <= 40
+              && val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$"));
+    }
+
+    function isValidPaOptionalString(data, field, maxLen) {
+      return !(field in data)
+          || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidPaOptionalNullableString(data, field, maxLen) {
+      return !(field in data)
+          || data[field] == null
+          || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidPaUser(data, uid) {
+      let allowedFields = [
+        'uid', 'full_name', 'email', 'user_type',
+        'institution', 'purpose', 'created_at'
+      ];
+      let requiredFields = [
+        'uid', 'full_name', 'email', 'user_type',
+        'purpose', 'created_at'
+      ];
+      let validUserTypes = [
+        'Student', 'Researcher', 'Journalist', 'General Public', 'Other'
+      ];
+      return !('password' in data)
+          && data.keys().hasOnly(allowedFields)
+          && data.keys().hasAll(requiredFields)
+          && data.uid is string
+          && data.uid == uid
+          && data.uid.size() >= 1
+          && data.uid.size() <= 128
+          && data.full_name is string
+          && data.full_name.size() >= 1
+          && data.full_name.size() <= 120
+          && isValidPaEmail(data.email)
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && data.email.lower() == request.auth.token.email.lower()
+          && data.user_type is string
+          && data.user_type in validUserTypes
+          && isValidPaOptionalString(data, 'institution', 200)
+          && data.purpose is string
+          && data.purpose.size() >= 1
+          && data.purpose.size() <= 1000
+          && isValidPaDateTime(data.created_at);
+    }
+
+    function isValidPaAnalysis(data, analysisId) {
+      let allowedFields = [
+        'analysis_id', 'user_id', 'article_title', 'article_text',
+        'word_count', 'predicted_class', 'predicted_label', 'neutral_probability',
+        'manipulative_probability', 'confidence', 'provisional_bias_score',
+        'dominant_category', 'analysis_date', 'model_version', 'analysis_type',
+        'explanation', 'top_tokens'
+      ];
+      let requiredFields = [
+        'analysis_id', 'user_id', 'article_title', 'article_text',
+        'predicted_class', 'predicted_label', 'neutral_probability',
+        'manipulative_probability', 'confidence', 'provisional_bias_score',
+        'analysis_date', 'model_version', 'analysis_type'
+      ];
+      return !('password' in data)
+          && data.keys().hasOnly(allowedFields)
+          && data.keys().hasAll(requiredFields)
+          && data.analysis_id is string
+          && data.analysis_id == analysisId
+          && data.analysis_id.size() >= 1
+          && data.analysis_id.size() <= 128
+          && data.user_id is string
+          && data.user_id == request.auth.uid
+          && data.user_id.size() >= 1
+          && data.user_id.size() <= 128
+          && data.article_title is string
+          && data.article_title.size() <= 500
+          && data.article_text is string
+          && data.article_text.size() >= 1
+          && data.article_text.size() <= 50000
+          && data.predicted_class is int
+          && data.predicted_class in [0, 1]
+          && data.predicted_label is string
+          && data.predicted_label in ['Neutral', 'Manipulative']
+          && ((data.predicted_class == 0 && data.predicted_label == 'Neutral')
+              || (data.predicted_class == 1 && data.predicted_label == 'Manipulative'))
+          && data.neutral_probability is number
+          && data.neutral_probability >= 0.0
+          && data.neutral_probability <= 1.0
+          && data.manipulative_probability is number
+          && data.manipulative_probability >= 0.0
+          && data.manipulative_probability <= 1.0
+          && data.confidence is number
+          && data.confidence >= 0.0
+          && data.confidence <= 1.0
+          && data.provisional_bias_score is number
+          && data.provisional_bias_score >= 0.0
+          && data.provisional_bias_score <= 5.0
+          && isValidPaOptionalNullableString(data, 'dominant_category', 100)
+          && isValidPaDateTime(data.analysis_date)
+          && data.model_version is string
+          && data.model_version.size() >= 1
+          && data.model_version.size() <= 120
+          && data.analysis_type is string
+          && data.analysis_type.size() >= 1
+          && data.analysis_type.size() <= 64
+          && (!('word_count' in data) || (data.word_count is int && data.word_count >= 0))
+          && isValidPaOptionalString(data, 'explanation', 2000)
+          && (!('top_tokens' in data) || (data.top_tokens is list && data.top_tokens.size() <= 50));
+    }
+
+    function isValidPaSharedResult(data, shareId) {
+      let allowedFields = [
+        'share_id', 'analysis_id', 'public_result',
+        'created_at', 'is_active', 'owner_uid'
+      ];
+      let requiredFields = [
+        'share_id', 'analysis_id', 'public_result',
+        'created_at', 'is_active'
+      ];
+      let forbiddenPublicKeys = [
+        'email', 'user_id', 'uid', 'owner_uid', 'password', 'phone', 'token'
+      ];
+      return !('password' in data)
+          && data.keys().hasOnly(allowedFields)
+          && data.keys().hasAll(requiredFields)
+          && data.share_id is string
+          && data.share_id == shareId
+          && data.share_id.size() >= 1
+          && data.share_id.size() <= 128
+          && data.analysis_id is string
+          && data.analysis_id.size() >= 1
+          && data.analysis_id.size() <= 128
+          && data.is_active is bool
+          && isValidPaDateTime(data.created_at)
+          && (!('owner_uid' in data)
+              || (data.owner_uid is string
+                  && data.owner_uid == request.auth.uid
+                  && data.owner_uid.size() >= 1
+                  && data.owner_uid.size() <= 128))
+          && data.public_result is map
+          && data.public_result.keys().size() >= 1
+          && data.public_result.keys().size() <= 25
+          && !('email' in data.public_result)
+          && !('user_id' in data.public_result)
+          && !('uid' in data.public_result)
+          && !data.public_result.keys().hasAny(forbiddenPublicKeys)
+          && isValidPaOptionalString(data.public_result, 'analysis_id', 128)
+          && isValidPaOptionalString(data.public_result, 'article_title', 500)
+          && isValidPaOptionalString(data.public_result, 'title', 500)
+          && isValidPaOptionalString(data.public_result, 'article_text', 50000)
+          && isValidPaOptionalString(data.public_result, 'article_excerpt', 5000)
+          && isValidPaOptionalString(data.public_result, 'snippet', 5000)
+          && isValidPaOptionalString(data.public_result, 'predicted_label', 64)
+          && isValidPaOptionalString(data.public_result, 'model_version', 120)
+          && isValidPaOptionalString(data.public_result, 'analysis_type', 64)
+          && isValidPaOptionalString(data.public_result, 'explanation', 2000)
+          && isValidPaOptionalString(data.public_result, 'bias_explanation', 2000)
+          && isValidPaOptionalNullableString(data.public_result, 'dominant_category', 100);
+    }
+
+    // ── Platform 2: Public Analysis Users ────────────────────────────────────
+    // Any authenticated Firebase Auth user (regardless of email domain) may
+    // read, create, and update ONLY their own /pa_users/{uid} profile.
+    match /pa_users/{uid} {
+      allow get: if isPaOwner(uid);
+      allow list: if false;
+      allow create: if isPaOwner(uid)
+                    && isValidPaUser(request.resource.data, uid);
+      allow update: if isPaOwner(uid)
+                    && isValidPaUser(request.resource.data, uid)
+                    && request.resource.data.uid == resource.data.uid
+                    && request.resource.data.created_at == resource.data.created_at
+                    && request.resource.data.email.lower() == resource.data.email.lower();
+      allow delete: if false;
+    }
+
+    // ── Platform 2: Private User Analysis History ────────────────────────────
+    // Strictly private to the owning user (user_id == request.auth.uid).
+    match /pa_analyses/{analysisId} {
+      allow get: if isAuthenticated()
+                 && resource != null
+                 && resource.data.user_id == request.auth.uid;
+      allow list: if isAuthenticated()
+                  && resource.data.user_id == request.auth.uid;
+      allow create: if isAuthenticated()
+                    && isValidPaAnalysis(request.resource.data, analysisId);
+      allow update: if false;
+      allow delete: if isAuthenticated()
+                    && resource != null
+                    && resource.data.user_id == request.auth.uid;
+    }
+
+    // ── Platform 2: Publicly Shared Analysis Results ─────────────────────────
+    // Public point-lookup ONLY for active shares (no collection enumeration).
+    // Client updates/deletes are denied unless optional owner_uid matches.
+    match /pa_shared_results/{shareId} {
+      allow get: if resource != null && resource.data.is_active == true;
+      allow list: if false;
+      allow create: if isAuthenticated()
+                    && isValidPaSharedResult(request.resource.data, shareId);
+      allow update: if isAuthenticated()
+                    && resource != null
+                    && 'owner_uid' in resource.data
+                    && resource.data.owner_uid is string
+                    && resource.data.owner_uid == request.auth.uid
+                    && isValidPaSharedResult(request.resource.data, shareId)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_active']);
+      allow delete: if isAuthenticated()
+                    && resource != null
+                    && 'owner_uid' in resource.data
+                    && resource.data.owner_uid is string
+                    && resource.data.owner_uid == request.auth.uid;
     }
   }
 }

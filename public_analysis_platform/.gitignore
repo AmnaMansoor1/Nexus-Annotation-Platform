@@ -1,0 +1,27 @@
+# Virtual environments & Python cache
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Large exported XLM-RoBERTa / PyTorch model weights (~1.1 GB) & archives
+*.zip
+models/*/*.bin
+models/*/*.safetensors
+models/*/*.pt
+models/*/*.pth
+models/*/optimizer.pt
+models/*/scheduler.pt
+models/*/rng_state.pth
+models/*/*.h5
+
+# Local datasets & secrets
+data/*.csv
+.env
+.streamlit/secrets.toml
+*service-account*.json
+firebase-adminsdk-*.json
+*.db
+*.sqlite3
